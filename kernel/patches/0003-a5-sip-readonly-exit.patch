@@ -1,0 +1,182 @@
+diff --git a/arch/arm/kvm/arm.c b/arch/arm/kvm/arm.c
+index 69aec50..5bee79a 100755
+--- a/arch/arm/kvm/arm.c
++++ b/arch/arm/kvm/arm.c
+@@ -32,6 +32,18 @@
+ #define CREATE_TRACE_POINTS
+ #include "trace.h"
+ 
++/* Opt-in: default off. Only the finite A5 contract FIDs exit to userspace. */
++static bool a5_sip_exit_enabled;
++module_param(a5_sip_exit_enabled, bool, 0644);
++MODULE_PARM_DESC(a5_sip_exit_enabled,
++		 "Enable the finite A5 secure-service SMC exit set (A5 only)");
++
++bool kvm_a5_sip_exit_enabled(struct kvm *kvm)
++{
++	return a5_sip_exit_enabled && kvm->a5_sip_exit;
++}
++EXPORT_SYMBOL_GPL(kvm_a5_sip_exit_enabled);
++
+ #include <asm/uaccess.h>
+ #include <asm/ptrace.h>
+ #include <asm/mman.h>
+@@ -191,6 +203,9 @@ int kvm_vm_ioctl_check_extension(struct kvm *kvm, long ext)
+ 	case KVM_CAP_ARM_SET_DEVICE_ADDR:
+ 		r = 1;
+ 		break;
++	case KVM_CAP_ARM_A5_SIP_EXIT:
++		r = a5_sip_exit_enabled;
++		break;
+ 	case KVM_CAP_NR_VCPUS:
+ 		r = num_online_cpus();
+ 		break;
+@@ -780,6 +795,18 @@ long kvm_arch_vm_ioctl(struct file *filp,
+ 	void __user *argp = (void __user *)arg;
+ 
+ 	switch (ioctl) {
++	case KVM_ENABLE_CAP: {
++		struct kvm_enable_cap cap;
++
++		if (copy_from_user(&cap, argp, sizeof(cap)))
++			return -EFAULT;
++		if (cap.cap != KVM_CAP_ARM_A5_SIP_EXIT)
++			return -EINVAL;
++		if (!a5_sip_exit_enabled || cap.flags)
++			return -EINVAL;
++		kvm->a5_sip_exit = true;
++		return 0;
++	}
+ 	case KVM_CREATE_IRQCHIP: {
+ 		if (vgic_present)
+ 			return kvm_vgic_create(kvm);
+diff --git a/arch/arm64/include/uapi/asm/kvm.h b/arch/arm64/include/uapi/asm/kvm.h
+index d9e9822..ca43b9c 100755
+--- a/arch/arm64/include/uapi/asm/kvm.h
++++ b/arch/arm64/include/uapi/asm/kvm.h
+@@ -202,6 +202,9 @@ struct kvm_arch_memory_slot {
+ #define KVM_PSCI_RET_INVAL		PSCI_RET_INVALID_PARAMS
+ #define KVM_PSCI_RET_DENIED		PSCI_RET_DENIED
+ 
++/* arm64-specific KVM_EXIT_HYPERCALL flags */
++#define KVM_HYPERCALL_EXIT_SMC	(1U << 0)
++
+ #endif
+ 
+ #endif /* __ARM_KVM_H__ */
+diff --git a/arch/arm64/kvm/handle_exit.c b/arch/arm64/kvm/handle_exit.c
+index 8056502..fb173dc 100755
+--- a/arch/arm64/kvm/handle_exit.c
++++ b/arch/arm64/kvm/handle_exit.c
+@@ -21,6 +21,7 @@
+ 
+ #include <linux/kvm.h>
+ #include <linux/kvm_host.h>
++#include <asm/kvm.h>
+ #include <asm/kvm_emulate.h>
+ #include <asm/kvm_coproc.h>
+ #include <asm/kvm_mmu.h>
+@@ -41,11 +42,61 @@ static int handle_hvc(struct kvm_vcpu *vcpu, struct kvm_run *run)
+ 	return ret;
+ }
+ 
++bool kvm_a5_sip_exit_enabled(struct kvm *kvm);
++
++static bool a5_sip_exit_fid(u32 fid)
++{
++	/* R73 diagnostic families: exit for classification, never service. */
++	if ((fid & 0xffffff00) == 0xb2000000 ||
++	    (fid & 0xffffff00) == 0x32000000)
++		return true;
++	switch (fid) {
++	case 0x8200ff03:
++	case 0x82000004:
++	case 0x82000006:
++	case 0x82000007:
++	case 0x82000008:
++	case 0x82000009:
++	case 0x8200000a:
++	case 0x82000020:
++	case 0x82000021:
++	case 0xbf00ff01:
++	case 0xb2000001:
++	case 0xbf00ff03:
++	case 0xb2000009:
++	case 0xb2000007:
++	case 0xb200000a:
++	case 0xb200000b:
++	case 0x32000004:
++	case 0x32000003:
++	case 0xc20001b8:
++	case 0xc20001ba:
++	case 0xc20001bc:
++		return true;
++	default:
++		return false;
++	}
++}
++
+ static int handle_smc(struct kvm_vcpu *vcpu, struct kvm_run *run)
+ {
+-	*vcpu_reg(vcpu, 0) = ~0UL;
+-	/* Unlike HVC, an SMC trap's preferred return address is the SMC itself. */
++	u32 fid = (u32)*vcpu_reg(vcpu, 0);
++
++	/* PC must be advanced exactly once, whether we exit or synthesize ~0. */
+ 	kvm_skip_instr(vcpu, kvm_vcpu_trap_il_is32bit(vcpu));
++
++	/* Opt-in finite contract exit (clock and OP-TEE families).
++	 * PSCI/HVC are never touched and
++	 * nothing is forwarded to the physical secure monitor. */
++	/* Exactly the 21 finite source FIDs of the B707 contract. */
++	if (a5_sip_exit_fid(fid) && kvm_a5_sip_exit_enabled(vcpu->kvm)) {
++		run->exit_reason = KVM_EXIT_HYPERCALL;
++		run->hypercall.nr = fid;
++		run->hypercall.flags = KVM_HYPERCALL_EXIT_SMC;
++		return 0;
++	}
++
++	*vcpu_reg(vcpu, 0) = ~0UL;
+ 	return 1;
+ }
+ 
+diff --git a/include/linux/kvm_host.h b/include/linux/kvm_host.h
+index aa75be9..a6fa80a 100755
+--- a/include/linux/kvm_host.h
++++ b/include/linux/kvm_host.h
+@@ -383,6 +383,8 @@ struct kvm {
+ #endif
+ 	struct kvm_vm_stat stat;
+ 	struct kvm_arch arch;
++	/* A5 opt-in: exit Samsung SiP SMCs to userspace instead of NOT_SUPPORTED. */
++	bool a5_sip_exit;
+ 	atomic_t users_count;
+ #ifdef KVM_COALESCED_MMIO_PAGE_OFFSET
+ 	struct kvm_coalesced_mmio_ring *coalesced_mmio_ring;
+diff --git a/include/uapi/linux/kvm.h b/include/uapi/linux/kvm.h
+index 6076882..1223ecf 100755
+--- a/include/uapi/linux/kvm.h
++++ b/include/uapi/linux/kvm.h
+@@ -241,8 +241,11 @@ struct kvm_run {
+ 			__u64 nr;
+ 			__u64 args[6];
+ 			__u64 ret;
+-			__u32 longmode;
+-			__u32 pad;
++			/* Upstream arm64 union: u64 flags aliases u32 longmode at byte 64. */
++			union {
++				__u32 longmode;
++				__u64 flags;
++			};
+ 		} hypercall;
+ 		/* KVM_EXIT_TPR_ACCESS */
+ 		struct {
+@@ -758,6 +761,8 @@ struct kvm_ppc_smmu_info {
+ #define KVM_CAP_IOEVENTFD_NO_LENGTH 100
+ #define KVM_CAP_VM_ATTRIBUTES 101
+ #define KVM_CAP_ARM_PSCI_0_2 102
++/* A5 private opt-in (not an upstream KVM capability number). */
++#define KVM_CAP_ARM_A5_SIP_EXIT 1024
+ #define KVM_CAP_PPC_FIXUP_HCALL 103
+ #define KVM_CAP_PPC_ENABLE_HCALL 104
+ #define KVM_CAP_CHECK_EXTENSION_VM 105

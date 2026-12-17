@@ -1,0 +1,8 @@
+kvm_ioctl
+kvm_vm_ioctl
+kvm_vcpu_ioctl
+kvm_create_vcpu
+kvm_create_device_typed
+kvm_run_exit
+kvm_cpu_exec
+pl011_irq_state

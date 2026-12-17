@@ -1,0 +1,15 @@
+{
+  "name": "A1",
+  "requested": {
+    "RCU_NOCB_CPU": "y",
+    "RCU_NOCB_CPU_NONE": "y",
+    "RCU_NOCB_CPU_ZERO": "n",
+    "RCU_NOCB_CPU_ALL": "n"
+  },
+  "resolved": {
+    "RCU_NOCB_CPU": "y",
+    "RCU_NOCB_CPU_NONE": "y",
+    "RCU_NOCB_CPU_ZERO": "n",
+    "RCU_NOCB_CPU_ALL": "n"
+  }
+}

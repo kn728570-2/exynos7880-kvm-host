@@ -1,0 +1,20 @@
+--- a/accel/kvm/trace-events
++++ b/accel/kvm/trace-events
+@@ -10,6 +10,7 @@
+ kvm_failed_reg_set(uint64_t id, const char *msg) "Warning: Unable to set ONEREG %" PRIu64 " to KVM: %s"
+ kvm_init_vcpu(int cpu_index, unsigned long arch_cpu_id) "index: %d id: %lu"
+ kvm_create_vcpu(int cpu_index, unsigned long arch_cpu_id, int kvm_fd) "index: %d, id: %lu, kvm fd: %d"
++kvm_create_device_typed(unsigned long long type, int test, int rc, int fd) "KVM_CREATE_DEVICE type=%llu test=%d rc=%d fd=%d"
+ kvm_destroy_vcpu(int cpu_index, unsigned long arch_cpu_id) "index: %d id: %lu"
+ kvm_park_vcpu(int cpu_index, unsigned long arch_cpu_id) "index: %d id: %lu"
+ kvm_unpark_vcpu(unsigned long arch_cpu_id, const char *msg) "id: %lu %s"
+--- a/accel/kvm/kvm-all.c
++++ b/accel/kvm/kvm-all.c
+@@ -3722,6 +3722,7 @@
+     }
+ 
+     ret = kvm_vm_ioctl(s, KVM_CREATE_DEVICE, &create_dev);
++    trace_kvm_create_device_typed(type, (int)test, ret, create_dev.fd);
+     if (ret) {
+         return ret;
+     }

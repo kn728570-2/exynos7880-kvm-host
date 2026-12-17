@@ -1,0 +1,96 @@
+--- a/accel/kvm/kvm-all.c
++++ b/accel/kvm/kvm-all.c
+@@ -86,6 +86,7 @@
+ bool kvm_async_interrupts_allowed;
+ bool kvm_halt_in_kernel_allowed;
+ bool kvm_eventfds_allowed;
++bool kvm_irqfds_allowed;
+ bool kvm_resamplefds_allowed;
+ bool kvm_msi_via_irqfd_allowed;
+ bool kvm_gsi_routing_allowed;
+@@ -2270,6 +2271,9 @@
+         }
+     }
+ 
++    if (!kvm_irqfds_enabled()) {
++        return -ENOSYS;
++    }
+     return kvm_vm_ioctl(s, KVM_IRQFD, &irqfd);
+ }
+ 
+@@ -2372,11 +2376,6 @@
+         }
+     } else {
+         return;
+-    }
+-
+-    if (kvm_check_extension(s, KVM_CAP_IRQFD) <= 0) {
+-        fprintf(stderr, "kvm: irqfd not implemented\n");
+-        exit(1);
+     }
+ 
+     /* First probe and see if there's a arch-specific hook to create the
+@@ -2696,6 +2695,9 @@
+ 
+     kvm_eventfds_allowed =
+         (kvm_check_extension(s, KVM_CAP_IOEVENTFD) > 0);
++
++    kvm_irqfds_allowed =
++        (kvm_check_extension(s, KVM_CAP_IRQFD) > 0);
+ 
+     kvm_resamplefds_allowed =
+         (kvm_check_extension(s, KVM_CAP_IRQFD_RESAMPLE) > 0);
+--- a/accel/stubs/kvm-stub.c
++++ b/accel/stubs/kvm-stub.c
+@@ -18,6 +18,7 @@
+ bool kvm_kernel_irqchip;
+ bool kvm_async_interrupts_allowed;
+ bool kvm_eventfds_allowed;
++bool kvm_irqfds_allowed;
+ bool kvm_resamplefds_allowed;
+ bool kvm_msi_via_irqfd_allowed;
+ bool kvm_gsi_routing_allowed;
+--- a/hw/intc/arm_gicv3_its_kvm.c
++++ b/hw/intc/arm_gicv3_its_kvm.c
+@@ -124,7 +124,7 @@
+ 
+     kvm_msi_use_devid = true;
+     kvm_gsi_direct_mapping = false;
+-    kvm_msi_via_irqfd_allowed = true;
++    kvm_msi_via_irqfd_allowed = kvm_irqfds_enabled();
+ }
+ 
+ /**
+--- a/include/system/kvm.h
++++ b/include/system/kvm.h
+@@ -37,6 +37,7 @@
+ extern bool kvm_async_interrupts_allowed;
+ extern bool kvm_halt_in_kernel_allowed;
+ extern bool kvm_eventfds_allowed;
++extern bool kvm_irqfds_allowed;
+ extern bool kvm_resamplefds_allowed;
+ extern bool kvm_msi_via_irqfd_allowed;
+ extern bool kvm_gsi_routing_allowed;
+@@ -100,9 +101,8 @@
+  * a KVM CPU (ie the kernel supports irqfds and we are running
+  * with a configuration where it is meaningful to use them).
+  *
+- * Always available if running with in-kernel irqchip.
+- */
+-#define kvm_irqfds_enabled() kvm_irqchip_in_kernel()
++ */
++#define kvm_irqfds_enabled() (kvm_irqfds_allowed)
+ 
+ /**
+  * kvm_resamplefds_enabled:
+--- a/target/riscv/kvm/kvm-cpu.c
++++ b/target/riscv/kvm/kvm-cpu.c
+@@ -1941,7 +1941,7 @@
+         exit(1);
+     }
+ 
+-    kvm_msi_via_irqfd_allowed = true;
++    kvm_msi_via_irqfd_allowed = kvm_irqfds_enabled();
+ }
+ 
+ static void kvm_cpu_instance_init(CPUState *cs)

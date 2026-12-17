@@ -1,0 +1,74 @@
+{
+  "date": "2026-11-23",
+  "experiment": "Independent clean kernel source rebuild on a second x86-64 build host",
+  "contribution_commit": "34f6bbb0736de40ed19b50b13f454726dcd6358f",
+  "upstream_kernel_commit": "93a78c2ff693ca58df00c1b50b07f1ea9eb06840",
+  "upstream_source_archive_sha256": "1a8d4b57b078b79f657e09648f2f022c46459295d6db549635f3e9c3a9632648",
+  "toolchain_archive_sha256": "8384146f3e79591f41b32d553fcb518c05667ddcbabe01feb1da4b7350b8f3ff",
+  "compiler": "aarch64-buildroot-linux-gnu-gcc.br_real (Buildroot 2018.02-rc2-00006-g39101b7) 6.4.0",
+  "patch_sha256": "7ba4bc35da5eee7a2c2e098d59fc51bab20449360d350f4f93e759e7278c1bc9",
+  "accepted_config_sha256": "8d11a581d677f4af05df516395a09dca901e27a660add37ed3a8e4a408243f9a",
+  "final_config_sha256": "8d11a581d677f4af05df516395a09dca901e27a660add37ed3a8e4a408243f9a",
+  "config_matches": true,
+  "local_build_no_distributed_compiler": true,
+  "exact_flags_attempt": {
+    "command": "make ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- HOSTCC=gcc CCACHE= -j4 KCFLAGS=-Os Image",
+    "exit": 2,
+    "reason": "Capacity of isolated RAM-backed workspace exhausted while linking drivers/built-in.o",
+    "log_sha256": "0892bedd6f61128bac6fa455b04a0c7379f58ebeef95257859f927613baa7924",
+    "selected_log_lines": [
+      "  CC      init/vmm-kvm.o",
+      "  LD      arch/arm64/kvm/kvm.o",
+      "  PERLASM net/wireguard/crypto/zinc/chacha20/chacha20-arm64.S",
+      "  PERLASM net/wireguard/crypto/zinc/poly1305/poly1305-arm64.S",
+      "drivers/built-in.o: final close failed: No space left on device",
+      "real\t3m7.601s",
+      "user\t11m10.161s",
+      "sys\t1m23.978s"
+    ]
+  },
+  "storage_constrained_attempt": {
+    "command": "make ARCH=arm64 CROSS_COMPILE=aarch64-buildroot-linux-gnu- HOSTCC=gcc CCACHE= -j4 KCFLAGS=\"-Os -g0\" KAFLAGS=\"-g0\" Image",
+    "exit": 0,
+    "log_sha256": "823f320df1a34be6a08b2188b6be547fbff28527e277afeb33c9782804c9c938",
+    "selected_log_lines": [
+      "  CC      init/vmm-kvm.o",
+      "  LD      arch/arm64/kvm/kvm.o",
+      "  PERLASM net/wireguard/crypto/zinc/chacha20/chacha20-arm64.S",
+      "  PERLASM net/wireguard/crypto/zinc/poly1305/poly1305-arm64.S",
+      "  CC      init/vmm-kvm.o",
+      "  OBJCOPY arch/arm64/boot/Image",
+      "real\t2m42.833s",
+      "user\t9m51.320s",
+      "sys\t1m15.090s"
+    ],
+    "section_mismatch_warning": [
+      "WARNING: modpost: Found 1 section mismatch(es)."
+    ]
+  },
+  "hardware_rerun": "NOT_EXECUTED",
+  "accepted_original_image_sha256": "fb54322480332ebd1cca8a6e15a024d39857568da6e7e0ceb3fd9b533d3f4ead",
+  "image": {
+    "bytes": 15406648,
+    "sha256": "0fe2f614c24fa0797dff8740933ae0fa032146c70fc6a493e32279694521c9f5",
+    "arm64_magic": "41524d64",
+    "text_offset": 4096,
+    "header_image_size": 19111936,
+    "required_symbols": {
+      "preinit_hyp_mode": true,
+      "vmm_init_kvm": true,
+      "kvm_arch_init": true,
+      "kvm_arch_vcpu_ioctl_run": true
+    }
+  },
+  "source_config_buildability": "PASS",
+  "exact_flag_rebuild": "NOT_COMPLETED_STORAGE_LIMIT",
+  "wireguard_generated": {
+    "net/wireguard/crypto/zinc/chacha20/chacha20-arm64.S": "19f819f97403974d3fe09942d7e5ecb265a5bd567b9d712bfab7becd16bab33b",
+    "net/wireguard/crypto/zinc/poly1305/poly1305-arm64.S": "bab03ac3fd2c1f35472b93c2346de5817b7f04a353378a1d5fcba478fb4214c2"
+  },
+  "upstream_source_archive_url": "https://codeload.github.com/Exynos7880-Linux/android_kernel_samsung_universal7880/tar.gz/93a78c2ff693ca58df00c1b50b07f1ea9eb06840",
+  "toolchain_archive_url": "https://toolchains.bootlin.com/downloads/releases/toolchains/aarch64/tarballs/aarch64--glibc--stable-2018.02-2.tar.bz2",
+  "byte_identical_to_accepted_original": false,
+  "patch_reverse_check_after_build": "PASS"
+}

@@ -1,0 +1,304 @@
+--- a/accel/kvm/kvm-all.c
++++ b/accel/kvm/kvm-all.c
+@@ -85,6 +85,7 @@
+ bool kvm_split_irqchip;
+ bool kvm_async_interrupts_allowed;
+ bool kvm_halt_in_kernel_allowed;
++bool kvm_eventfds_allowed;
+ bool kvm_resamplefds_allowed;
+ bool kvm_msi_via_irqfd_allowed;
+ bool kvm_gsi_routing_allowed;
+@@ -92,6 +93,7 @@
+ bool kvm_allowed;
+ bool kvm_readonly_mem_allowed;
+ bool kvm_vm_attributes_allowed;
++bool kvm_ioeventfd_any_length_allowed;
+ bool kvm_msi_use_devid;
+ static bool kvm_has_guest_debug;
+ static int kvm_sstep_flags;
+@@ -105,8 +107,6 @@
+     KVM_CAP_INFO(DESTROY_MEMORY_REGION_WORKS),
+     KVM_CAP_INFO(JOIN_MEMORY_REGIONS_WORKS),
+     KVM_CAP_INFO(INTERNAL_ERROR_DATA),
+-    KVM_CAP_INFO(IOEVENTFD),
+-    KVM_CAP_INFO(IOEVENTFD_ANY_LENGTH),
+     KVM_CAP_LAST_INFO
+ };
+ 
+@@ -2694,11 +2694,17 @@
+     kvm_readonly_mem_allowed =
+         (kvm_vm_check_extension(s, KVM_CAP_READONLY_MEM) > 0);
+ 
++    kvm_eventfds_allowed =
++        (kvm_check_extension(s, KVM_CAP_IOEVENTFD) > 0);
++
+     kvm_resamplefds_allowed =
+         (kvm_check_extension(s, KVM_CAP_IRQFD_RESAMPLE) > 0);
+ 
+     kvm_vm_attributes_allowed =
+         (kvm_check_extension(s, KVM_CAP_VM_ATTRIBUTES) > 0);
++
++    kvm_ioeventfd_any_length_allowed =
++        (kvm_check_extension(s, KVM_CAP_IOEVENTFD_ANY_LENGTH) > 0);
+ 
+ #ifdef TARGET_KVM_HAVE_GUEST_DEBUG
+     kvm_has_guest_debug =
+@@ -2742,15 +2748,19 @@
+         kvm_irqchip_create(s);
+     }
+ 
+-    s->memory_listener.listener.eventfd_add = kvm_mem_ioeventfd_add;
+-    s->memory_listener.listener.eventfd_del = kvm_mem_ioeventfd_del;
++    if (kvm_eventfds_allowed) {
++        s->memory_listener.listener.eventfd_add = kvm_mem_ioeventfd_add;
++        s->memory_listener.listener.eventfd_del = kvm_mem_ioeventfd_del;
++    }
+     s->memory_listener.listener.coalesced_io_add = kvm_coalesce_mmio_region;
+     s->memory_listener.listener.coalesced_io_del = kvm_uncoalesce_mmio_region;
+ 
+     kvm_memory_listener_register(s, &s->memory_listener,
+                                  &address_space_memory, 0, "kvm-memory");
+-    memory_listener_register(&kvm_io_listener,
+-                             &address_space_io);
++    if (kvm_eventfds_allowed) {
++        memory_listener_register(&kvm_io_listener,
++                                 &address_space_io);
++    }
+ 
+     s->sync_mmu = !!kvm_vm_check_extension(kvm_state, KVM_CAP_SYNC_MMU);
+     if (!s->sync_mmu) {
+--- a/accel/stubs/kvm-stub.c
++++ b/accel/stubs/kvm-stub.c
+@@ -17,12 +17,14 @@
+ KVMState *kvm_state;
+ bool kvm_kernel_irqchip;
+ bool kvm_async_interrupts_allowed;
++bool kvm_eventfds_allowed;
+ bool kvm_resamplefds_allowed;
+ bool kvm_msi_via_irqfd_allowed;
+ bool kvm_gsi_routing_allowed;
+ bool kvm_gsi_direct_mapping;
+ bool kvm_allowed;
+ bool kvm_readonly_mem_allowed;
++bool kvm_ioeventfd_any_length_allowed;
+ bool kvm_msi_use_devid;
+ 
+ void kvm_flush_coalesced_mmio_buffer(void)
+--- a/hw/misc/pci-testdev.c
++++ b/hw/misc/pci-testdev.c
+@@ -245,6 +245,7 @@
+     uint8_t *pci_conf;
+     char *name;
+     int r, i;
++    bool fastmmio = kvm_ioeventfd_any_length_enabled();
+ 
+     pci_conf = pci_dev->config;
+ 
+@@ -278,7 +279,7 @@
+         g_free(name);
+         test->hdr->offset = cpu_to_le32(IOTEST_SIZE(i) + i * IOTEST_ACCESS_WIDTH);
+         test->match_data = strcmp(IOTEST_TEST(i), "wildcard-eventfd");
+-        if (IOTEST_IS_MEM(i) && !test->match_data) {
++        if (fastmmio && IOTEST_IS_MEM(i) && !test->match_data) {
+             test->size = 0;
+         } else {
+             test->size = IOTEST_ACCESS_WIDTH;
+--- a/hw/s390x/virtio-ccw.c
++++ b/hw/s390x/virtio-ccw.c
+@@ -768,6 +768,10 @@
+         sch->cssid, sch->ssid, sch->schid, sch->devno,
+         ccw_dev->devno.valid ? "user-configured" : "auto-configured");
+ 
++    if (kvm_enabled() && !kvm_eventfds_enabled()) {
++        dev->flags &= ~VIRTIO_CCW_FLAG_USE_IOEVENTFD;
++    }
++
+     /* fd-based ioevents can't be synchronized in record/replay */
+     if (replay_mode != REPLAY_MODE_NONE) {
+         dev->flags &= ~VIRTIO_CCW_FLAG_USE_IOEVENTFD;
+--- a/hw/virtio/vhost-user.c
++++ b/hw/virtio/vhost-user.c
+@@ -272,6 +272,11 @@
+     int fd_idx;
+ };
+ 
++static bool ioeventfd_enabled(void)
++{
++    return !kvm_enabled() || kvm_eventfds_enabled();
++}
++
+ static int vhost_user_read_header(struct vhost_dev *dev, VhostUserMsg *msg)
+ {
+     struct vhost_user *u = dev->opaque;
+@@ -1338,7 +1343,7 @@
+         .hdr.size = sizeof(msg.payload.u64),
+     };
+ 
+-    if (file->fd > 0) {
++    if (ioeventfd_enabled() && file->fd > 0) {
+         fds[fd_num++] = file->fd;
+     } else {
+         msg.payload.u64 |= VHOST_USER_VRING_NOFD_MASK;
+--- a/hw/virtio/virtio-mmio.c
++++ b/hw/virtio/virtio-mmio.c
+@@ -767,6 +767,10 @@
+     qbus_init(&proxy->bus, sizeof(proxy->bus), TYPE_VIRTIO_MMIO_BUS, d, NULL);
+     sysbus_init_irq(sbd, &proxy->irq);
+ 
++    if (!kvm_eventfds_enabled()) {
++        proxy->flags &= ~VIRTIO_IOMMIO_FLAG_USE_IOEVENTFD;
++    }
++
+     /* fd-based ioevents can't be synchronized in record/replay */
+     if (replay_mode != REPLAY_MODE_NONE) {
+         proxy->flags &= ~VIRTIO_IOMMIO_FLAG_USE_IOEVENTFD;
+--- a/hw/virtio/virtio-pci.c
++++ b/hw/virtio/virtio-pci.c
+@@ -332,6 +332,7 @@
+     VirtQueue *vq = virtio_get_queue(vdev, n);
+     bool legacy = virtio_pci_legacy(proxy);
+     bool modern = virtio_pci_modern(proxy);
++    bool fast_mmio = kvm_ioeventfd_any_length_enabled();
+     bool modern_pio = proxy->flags & VIRTIO_PCI_FLAG_MODERN_PIO_NOTIFY;
+     MemoryRegion *modern_mr = &proxy->notify.mr;
+     MemoryRegion *modern_notify_mr = &proxy->notify_pio.mr;
+@@ -342,8 +343,13 @@
+ 
+     if (assign) {
+         if (modern) {
+-            memory_region_add_eventfd(modern_mr, modern_addr, 0,
+-                                      false, n, notifier);
++            if (fast_mmio) {
++                memory_region_add_eventfd(modern_mr, modern_addr, 0,
++                                          false, n, notifier);
++            } else {
++                memory_region_add_eventfd(modern_mr, modern_addr, 2,
++                                          false, n, notifier);
++            }
+             if (modern_pio) {
+                 memory_region_add_eventfd(modern_notify_mr, 0, 2,
+                                               true, n, notifier);
+@@ -355,8 +361,13 @@
+         }
+     } else {
+         if (modern) {
+-            memory_region_del_eventfd(modern_mr, modern_addr, 0,
+-                                      false, n, notifier);
++            if (fast_mmio) {
++                memory_region_del_eventfd(modern_mr, modern_addr, 0,
++                                          false, n, notifier);
++            } else {
++                memory_region_del_eventfd(modern_mr, modern_addr, 2,
++                                          false, n, notifier);
++            }
+             if (modern_pio) {
+                 memory_region_del_eventfd(modern_notify_mr, 0, 2,
+                                           true, n, notifier);
+@@ -2137,6 +2148,10 @@
+     bool pcie_port = pci_bus_is_express(pci_get_bus(pci_dev)) &&
+                      !pci_bus_is_root(pci_get_bus(pci_dev));
+ 
++    if (kvm_enabled() && !kvm_eventfds_enabled()) {
++        proxy->flags &= ~VIRTIO_PCI_FLAG_USE_IOEVENTFD;
++    }
++
+     /* fd-based ioevents can't be synchronized in record/replay */
+     if (replay_mode != REPLAY_MODE_NONE) {
+         proxy->flags &= ~VIRTIO_PCI_FLAG_USE_IOEVENTFD;
+--- a/include/system/kvm.h
++++ b/include/system/kvm.h
+@@ -36,11 +36,13 @@
+ extern bool kvm_split_irqchip;
+ extern bool kvm_async_interrupts_allowed;
+ extern bool kvm_halt_in_kernel_allowed;
++extern bool kvm_eventfds_allowed;
+ extern bool kvm_resamplefds_allowed;
+ extern bool kvm_msi_via_irqfd_allowed;
+ extern bool kvm_gsi_routing_allowed;
+ extern bool kvm_gsi_direct_mapping;
+ extern bool kvm_readonly_mem_allowed;
++extern bool kvm_ioeventfd_any_length_allowed;
+ extern bool kvm_msi_use_devid;
+ 
+ #define kvm_enabled()           (kvm_allowed)
+@@ -85,6 +87,13 @@
+ #define kvm_halt_in_kernel() (kvm_halt_in_kernel_allowed)
+ 
+ /**
++ * kvm_eventfds_enabled:
++ *
++ * Returns true when the running KVM kernel supports IOEVENTFD.
++ */
++#define kvm_eventfds_enabled() (kvm_eventfds_allowed)
++
++/**
+  * kvm_irqfds_enabled:
+  *
+  * Returns: true if we can use irqfds to inject interrupts into
+@@ -135,6 +144,12 @@
+  * supports it and we're running in a configuration that permits it).
+  */
+ #define kvm_readonly_mem_enabled() (kvm_readonly_mem_allowed)
++
++/**
++ * kvm_ioeventfd_any_length_enabled:
++ * Returns true when the running kernel permits zero-length ioeventfd.
++ */
++#define kvm_ioeventfd_any_length_enabled() (kvm_ioeventfd_any_length_allowed)
+ 
+ /**
+  * kvm_msi_devid_required:
+@@ -150,12 +165,14 @@
+ #define kvm_irqchip_is_split() (false)
+ #define kvm_async_interrupts_enabled() (false)
+ #define kvm_halt_in_kernel() (false)
++#define kvm_eventfds_enabled() (false)
+ #define kvm_irqfds_enabled() (false)
+ #define kvm_resamplefds_enabled() (false)
+ #define kvm_msi_via_irqfd_enabled() (false)
+ #define kvm_gsi_routing_allowed() (false)
+ #define kvm_gsi_direct_mapping() (false)
+ #define kvm_readonly_mem_enabled() (false)
++#define kvm_ioeventfd_any_length_enabled() (false)
+ #define kvm_msi_devid_required() (false)
+ 
+ #endif  /* CONFIG_KVM_IS_POSSIBLE */
+--- a/system/memory.c
++++ b/system/memory.c
+@@ -1539,12 +1539,7 @@
+ 
+     adjust_endianness(mr, &data, op);
+ 
+-    /*
+-     * FIXME: it's not clear why under KVM the write would be processed
+-     * directly, instead of going through eventfd.  This probably should
+-     * test "tcg_enabled() || qtest_enabled()", or should just go away.
+-     */
+-    if (!kvm_enabled() &&
++    if (!kvm_eventfds_enabled() &&
+         memory_region_dispatch_write_eventfds(mr, addr, data, size, attrs)) {
+         return MEMTX_OK;
+     }
+@@ -2567,6 +2562,8 @@
+     }
+ }
+ 
++static bool userspace_eventfd_warning;
++
+ void memory_region_add_eventfd(MemoryRegion *mr,
+                                hwaddr addr,
+                                unsigned size,
+@@ -2582,6 +2579,13 @@
+         .e = e,
+     };
+     unsigned i;
++
++    if (kvm_enabled() && (!(kvm_eventfds_enabled() ||
++                            userspace_eventfd_warning))) {
++        userspace_eventfd_warning = true;
++        error_report("Using eventfd without MMIO binding in KVM. "
++                     "Suboptimal performance expected");
++    }
+ 
+     if (size) {
+         adjust_endianness(mr, &mrfd.data, size_memop(size) | MO_TE);

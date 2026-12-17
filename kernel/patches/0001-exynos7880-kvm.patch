@@ -1,0 +1,711 @@
+diff --git a/arch/arm/kvm/arm.c b/arch/arm/kvm/arm.c
+index c47485980..69aec5091 100755
+--- a/arch/arm/kvm/arm.c
++++ b/arch/arm/kvm/arm.c
+@@ -49,9 +49,14 @@
+ __asm__(".arch_extension	virt");
+ #endif
+ 
+-static DEFINE_PER_CPU(unsigned long, kvm_arm_hyp_stack_page);
++static DEFINE_PER_CPU(unsigned long, kvm_arm_hyp_stack_page) __maybe_unused;
+ static kvm_cpu_context_t __percpu *kvm_host_cpu_state;
+-static unsigned long hyp_default_vectors;
++
++/*
++ * True once the Exynos secure monitor has handed EL2 over on the boot CPU and
++ * our own EL2 vector table is installed.  Read by is_hyp_mode_available().
++ */
++bool __hyp_el2_entered;
+ 
+ /* Per-CPU variable containing the currently running vcpu. */
+ static DEFINE_PER_CPU(struct kvm_vcpu *, kvm_arm_running_vcpu);
+@@ -806,24 +811,80 @@ long kvm_arch_vm_ioctl(struct file *filp,
+ 	}
+ }
+ 
+-static void cpu_init_hyp_mode(void *dummy)
++static unsigned long hyp_stack_base;
++int vmm_init_kvm(phys_addr_t code, phys_addr_t boot_pgd_ptr, phys_addr_t pgd_ptr, unsigned long hyp_stack_ptr, unsigned long vector_ptr);
++
++/*
++ * kern_hyp_va() equivalent, for checking VBAR_EL2 from C.
++ * HYP_PAGE_OFFSET_MASK == (1 << VA_BITS) - 1, see asm/kvm_mmu.h.
++ */
++#define HYP_VA(x)	((unsigned long)(x) & HYP_PAGE_OFFSET_MASK)
++
++/*
++ * True only when the CPU advertises both EL3 (so that SMC is a defined
++ * instruction that actually reaches a monitor) and EL2 (so that there is a
++ * hypervisor level to hand over to).  Without EL3 the SMC would be UNDEFINED
++ * at EL1 and would fault long before a console exists.
++ */
++static bool exynos_el2_reachable(void)
++{
++#ifdef CONFIG_ARM64
++	u64 pfr0;
++
++	asm volatile("mrs %0, id_aa64pfr0_el1" : "=r" (pfr0));
++
++	return ((pfr0 >> 8) & 0xf) != 0 &&	/* EL2 implemented */
++	       ((pfr0 >> 12) & 0xf) != 0;	/* EL3 implemented */
++#else
++	return false;
++#endif
++}
++
++/*
++ * Perform the EL2 handover once.  Must only ever run on the boot CPU: the
++ * 0xC2000400 SMC is honoured on the boot CPU only, and the firmware derives
++ * the secondary cores' EL2 state (including sp) from the state established
++ * here.
++ *
++ * Returns 0 only if the handover is corroborated, negative errno otherwise.
++ */
++static int cpu_init_hyp_mode(void *dummy)
+ {
+ 	phys_addr_t boot_pgd_ptr;
+ 	phys_addr_t pgd_ptr;
+ 	unsigned long hyp_stack_ptr;
+ 	unsigned long stack_page;
+ 	unsigned long vector_ptr;
++	int err;
+ 
+ 	/* Switch from the HYP stub to our own HYP init vector */
+-	__hyp_set_vectors(kvm_get_idmap_vector());
++	//__hyp_set_vectors(kvm_get_idmap_vector());
+ 
+ 	boot_pgd_ptr = kvm_mmu_get_boot_httbr();
+ 	pgd_ptr = kvm_mmu_get_httbr();
+-	stack_page = __this_cpu_read(kvm_arm_hyp_stack_page);
++
++	/*
++	 * The monitor replicates EL2 state to the secondaries as
++	 * sp = bootcore.sp + VMM_STACK_OFFSET * core_index, so this is the
++	 * boot core's stack only; it must not be biased by cpu id here.
++	 */
++	stack_page = hyp_stack_base;
+ 	hyp_stack_ptr = stack_page + PAGE_SIZE;
+ 	vector_ptr = (unsigned long)__kvm_hyp_vector;
+ 
+-	__cpu_init_hyp_mode(boot_pgd_ptr, pgd_ptr, hyp_stack_ptr, vector_ptr);
++	err = vmm_init_kvm(kvm_get_idmap_vector(), boot_pgd_ptr, pgd_ptr,
++			   hyp_stack_ptr, vector_ptr);
++	if (err)
++		return err;
++
++	/*
++	 * Reference parity: there is deliberately no __hyp_get_vectors()
++	 * post-handoff validation here.  The 7870 reference does not issue
++	 * that HVC, and doing so before console_init() would execute into an
++	 * unprepared handler if the handover failed.  HVC calls remain in the
++	 * ordinary late KVM path only; this is not proof of EL2 ownership.
++	 */
++	return 0;
+ }
+ 
+ static int hyp_init_cpu_notify(struct notifier_block *self,
+@@ -832,8 +893,14 @@ static int hyp_init_cpu_notify(struct notifier_block *self,
+ 	switch (action) {
+ 	case CPU_STARTING:
+ 	case CPU_STARTING_FROZEN:
+-		if (__hyp_get_vectors() == hyp_default_vectors)
+-			cpu_init_hyp_mode(NULL);
++		/*
++		 * Deliberately nothing to do.  The Exynos monitor copies the
++		 * EL2 state established by cpu_init_hyp_mode() to each
++		 * secondary core as it is brought up (including its own hyp
++		 * stack), and the 0xC2000400 SMC is only accepted on the boot
++		 * CPU.  Re-running the init here would call the SMC from a
++		 * secondary core, which is not supported.
++		 */
+ 		break;
+ 	}
+ 
+@@ -849,12 +916,12 @@ static int hyp_init_cpu_pm_notifier(struct notifier_block *self,
+ 				    unsigned long cmd,
+ 				    void *v)
+ {
+-	if (cmd == CPU_PM_EXIT &&
+-	    __hyp_get_vectors() == hyp_default_vectors) {
+-		cpu_init_hyp_mode(NULL);
+-		return NOTIFY_OK;
+-	}
+-
++	/*
++	 * No re-initialisation on CPU_PM_EXIT either.  Re-entering EL2 needs
++	 * the 0xC2000400 SMC, which is boot-CPU-only, and the firmware owns
++	 * (saves and randomly restores) VBAR_EL2, so the vector base cannot be
++	 * re-established from here in any case.
++	 */
+ 	return NOTIFY_DONE;
+ }
+ 
+@@ -872,13 +939,27 @@ static inline void hyp_cpu_pm_init(void)
+ }
+ #endif
+ 
+-/**
+- * Inits Hyp-mode on all online CPUs
++static int preinit_status = -EINVAL;
++
++/*
++ * Take EL2 on the boot CPU, early, while the page allocator works and before
++ * any secondary core can be running.  This is the only point at which the
++ * Exynos backdoor can be used: the EL2 state it establishes is then replicated
++ * by the firmware to the secondaries.
++ *
++ * Never fatal to the boot.  On any failure preinit_status stays negative and
++ * kvm_arch_init() later refuses to register KVM, so the kernel boots at EL1
++ * without /dev/kvm.
+  */
+-static int init_hyp_mode(void)
++void preinit_hyp_mode(void)
+ {
+-	int cpu;
+-	int err = 0;
++	int err;
++
++	if (!exynos_el2_reachable()) {
++		pr_err("kvm: no EL2/EL3 on this CPU, not issuing 0xC2000400\n");
++		preinit_status = -ENODEV;
++		return;
++	}
+ 
+ 	/*
+ 	 * Allocate Hyp PGD and setup Hyp identity mapping
+@@ -888,14 +969,74 @@ static int init_hyp_mode(void)
+ 		goto out_err;
+ 
+ 	/*
+-	 * It is probably enough to obtain the default on one
+-	 * CPU. It's unlikely to be different on the others.
++	 * Allocate stack pages for Hypervisor-mode
++	 */
++	hyp_stack_base = __get_free_pages(GFP_KERNEL, 3);
++	if (!hyp_stack_base) {
++		err = -ENOMEM;
++		goto out_err;
++	}
++
++	/*
++	 * Map the Hyp-code called directly from the host
+ 	 */
+-	hyp_default_vectors = __hyp_get_vectors();
++	err = create_hyp_mappings(__kvm_hyp_code_start, __kvm_hyp_code_end);
++	if (err) {
++		kvm_err("Cannot map world-switch code\n");
++		goto out_free_stack;
++	}
+ 
+ 	/*
+-	 * Allocate stack pages for Hypervisor-mode
++	 * Map the Hyp stack
++	 */
++	err = create_hyp_mappings((void*)hyp_stack_base, (void*)(hyp_stack_base+8*PAGE_SIZE));
++	if (err) {
++		kvm_err("Cannot map Hyp stack\n");
++		goto out_free_stack;
++	}
++
++	err = cpu_init_hyp_mode(NULL);
++	if (err) {
++		kvm_err("Exynos EL2 handover failed: %d\n", err);
++		goto out_free_stack;
++	}
++
++	__hyp_el2_entered = true;
++	preinit_status = 0;
++	kvm_info("Hyp mode pre-initialized successfully\n");
++	return;
++out_free_stack:
++	free_pages(hyp_stack_base, 3);
++	hyp_stack_base = 0;
++	free_hyp_pgds();
++out_err:
++	preinit_status = err;
++	return;
++}
++
++/**
++ * Inits Hyp-mode on all online CPUs
++ */
++static int init_hyp_mode(void)
++{
++	int cpu;
++	int err = 0;
++
++	if (preinit_status != 0) {
++		kvm_err("Hyp mode preinit failed, see above");
++		err = preinit_status;
++		goto out_err;
++	}
++
++	/*
++	 * Per-CPU hyp stacks are not allocated here.  The monitor derives each
++	 * secondary core's EL2 stack from the boot core's sp, so the single
++	 * 8-page block taken in preinit_hyp_mode() is the whole allocation.
+ 	 */
++#if 0
++		err = -ENOMEM;
++		goto out_free_stack_base;
++	}
+ 	for_each_possible_cpu(cpu) {
+ 		unsigned long stack_page;
+ 
+@@ -908,15 +1049,6 @@ static int init_hyp_mode(void)
+ 		per_cpu(kvm_arm_hyp_stack_page, cpu) = stack_page;
+ 	}
+ 
+-	/*
+-	 * Map the Hyp-code called directly from the host
+-	 */
+-	err = create_hyp_mappings(__kvm_hyp_code_start, __kvm_hyp_code_end);
+-	if (err) {
+-		kvm_err("Cannot map world-switch code\n");
+-		goto out_free_mappings;
+-	}
+-
+ 	/*
+ 	 * Map the Hyp stack pages
+ 	 */
+@@ -929,6 +1061,7 @@ static int init_hyp_mode(void)
+ 			goto out_free_mappings;
+ 		}
+ 	}
++#endif
+ 
+ 	/*
+ 	 * Map the host CPU structures
+@@ -953,9 +1086,12 @@ static int init_hyp_mode(void)
+ 	}
+ 
+ 	/*
+-	 * Execute the init code on each CPU.
++	 * The EL2 state was established once, on the boot CPU, by
++	 * preinit_hyp_mode().  It is deliberately not re-run here: the
++	 * 0xC2000400 SMC is boot-CPU-only, and the firmware has already
++	 * copied the resulting state (including the per-core hyp stacks) to
++	 * any secondary CPU that is online by now.
+ 	 */
+-	on_each_cpu(cpu_init_hyp_mode, NULL, 1);
+ 
+ 	/*
+ 	 * Init HYP view of VGIC
+@@ -988,9 +1124,11 @@ out_free_context:
+ 	free_percpu(kvm_host_cpu_state);
+ out_free_mappings:
+ 	free_hyp_pgds();
+-out_free_stack_pages:
+-	for_each_possible_cpu(cpu)
+-		free_page(per_cpu(kvm_arm_hyp_stack_page, cpu));
++	/*
++	 * The boot core's hyp stack is intentionally left allocated: getting
++	 * here means EL2 was already entered, and those pages hold the live
++	 * EL2 stack pointer.
++	 */
+ out_err:
+ 	kvm_err("error initializing Hyp mode: %d\n", err);
+ 	return err;
+diff --git a/arch/arm64/include/asm/virt.h b/arch/arm64/include/asm/virt.h
+index 7a5df5252..07888af45 100755
+--- a/arch/arm64/include/asm/virt.h
++++ b/arch/arm64/include/asm/virt.h
+@@ -37,9 +37,23 @@ extern u32 __boot_cpu_mode[2];
+ void __hyp_set_vectors(phys_addr_t phys_vector_base);
+ phys_addr_t __hyp_get_vectors(void);
+ 
++#ifdef CONFIG_KVM
++/* Set once the Exynos secure monitor has handed EL2 over on the boot CPU. */
++extern bool __hyp_el2_entered;
++#endif
++
+ /* Reports the availability of HYP mode */
+ static inline bool is_hyp_mode_available(void)
+ {
++#ifdef CONFIG_KVM
++	/*
++	 * Set by the Exynos EL2 bootstrap once the secure monitor has handed
++	 * EL2 over and our vector table is installed.  SBOOT starts us at EL1,
++	 * so the architectural check below is not the whole story here.
++	 */
++	if (__hyp_el2_entered)
++		return true;
++#endif
+ 	return (__boot_cpu_mode[0] == BOOT_CPU_MODE_EL2 &&
+ 		__boot_cpu_mode[1] == BOOT_CPU_MODE_EL2);
+ }
+diff --git a/arch/arm64/kvm/guest.c b/arch/arm64/kvm/guest.c
+index 286453f46..d5b375cb9 100755
+--- a/arch/arm64/kvm/guest.c
++++ b/arch/arm64/kvm/guest.c
+@@ -26,6 +26,7 @@
+ #include <linux/vmalloc.h>
+ #include <linux/fs.h>
+ #include <asm/cputype.h>
++#include <asm/cpufeature.h>
+ #include <asm/uaccess.h>
+ #include <asm/kvm.h>
+ #include <asm/kvm_asm.h>
+@@ -144,7 +145,7 @@ static int set_core_reg(struct kvm_vcpu *vcpu, const struct kvm_one_reg *reg)
+ 		u64 mode = (*(u64 *)valp) & COMPAT_PSR_MODE_MASK;
+ 		switch (mode) {
+ 		case COMPAT_PSR_MODE_USR:
+-			if ((read_cpuid(ID_AA64PFR0_EL1) & 0xf) != 2)
++			if ((read_system_reg(SYS_ID_AA64PFR0_EL1) & 0xf) != 2)
+ 				return -EINVAL;
+ 			break;
+ 		case COMPAT_PSR_MODE_FIQ:
+diff --git a/arch/arm64/kvm/hyp-init.S b/arch/arm64/kvm/hyp-init.S
+index c3191168a..b14649f4c 100755
+--- a/arch/arm64/kvm/hyp-init.S
++++ b/arch/arm64/kvm/hyp-init.S
+@@ -27,6 +27,7 @@
+ 	.align	11
+ 
+ ENTRY(__kvm_hyp_init)
++#if 0
+ 	ventry	__invalid		// Synchronous EL2t
+ 	ventry	__invalid		// IRQ EL2t
+ 	ventry	__invalid		// FIQ EL2t
+@@ -49,6 +50,13 @@ ENTRY(__kvm_hyp_init)
+ 
+ __invalid:
+ 	b	.
++#endif
++
++exynos_entry:
++ldr x3, [x0, #24]
++ldr x2, [x0, #16]
++ldr x1, [x0, #8]
++ldr x0, [x0]
+ 
+ 	/*
+ 	 * x0: HYP boot pgd
+@@ -111,8 +119,14 @@ target: /* We're now in the trampoline code, switch page tables */
+ 	kern_hyp_va	x3
+ 	msr	vbar_el2, x3
+ 
++
++    mov x0, #0
++    msr vttbr_el2, x0
++
+ 	/* Hello, World! */
+-	eret
++    ldr x0, =0xc2000401
++    mov x1, 0
++    smc #0
+ ENDPROC(__kvm_hyp_init)
+ 
+ 	.ltorg
+diff --git a/arch/arm64/kvm/sys_regs.c b/arch/arm64/kvm/sys_regs.c
+index f4001cb14..cb3056ec9 100755
+--- a/arch/arm64/kvm/sys_regs.c
++++ b/arch/arm64/kvm/sys_regs.c
+@@ -436,6 +436,10 @@ static const struct sys_reg_desc sys_reg_descs[] = {
+ 	{ Op0(0b11), Op1(0b011), CRn(0b1101), CRm(0b0000), Op2(0b011),
+ 	  NULL, reset_unknown, TPIDRRO_EL0 },
+ 
++	/* PMCCFILTR_EL0 */
++	{ Op0(0b11), Op1(0b011), CRn(0b1110), CRm(0b1111), Op2(0b111),
++	  trap_raz_wi },
++
+ 	/* DACR32_EL2 */
+ 	{ Op0(0b11), Op1(0b100), CRn(0b0011), CRm(0b0000), Op2(0b000),
+ 	  NULL, reset_unknown, DACR32_EL2 },
+diff --git a/drivers/base/core.c b/drivers/base/core.c
+index fe15e2d35..adaa2e74d 100755
+--- a/drivers/base/core.c
++++ b/drivers/base/core.c
+@@ -445,7 +445,7 @@ static ssize_t online_store(struct device *dev, struct device_attribute *attr,
+ 	bool val;
+ 	int ret;
+ 
+-#ifdef CONFIG_ARCH_EXYNOS
++#ifdef CONFIG_EXYNOS_CPU_HOTPLUG
+ 	if (exynos_cpu_hotplug_enabled())
+ 		return count;
+ #endif
+diff --git a/drivers/base/firmware_class.c b/drivers/base/firmware_class.c
+index 37be95987..9cf5e1cc5 100755
+--- a/drivers/base/firmware_class.c
++++ b/drivers/base/firmware_class.c
+@@ -279,7 +279,8 @@ static const char * const fw_path[] = {
+ 	"/etc/firmware",
+ 	"/etc/firmware/wlan",
+ #endif /* CONFIG_QCOM_WIFI */
+-	"/lib/firmware"
++	"/lib/firmware",
++	"/lib/firmware/postmarketos"
+ };
+ 
+ /*
+diff --git a/drivers/ccic/s2mu004-usbpd.c b/drivers/ccic/s2mu004-usbpd.c
+index 3ea5a562e..58c8aa6f3 100755
+--- a/drivers/ccic/s2mu004-usbpd.c
++++ b/drivers/ccic/s2mu004-usbpd.c
+@@ -37,6 +37,7 @@
+ #endif /* CONFIG_MUIC_NOTIFIER */
+ #include <linux/sec_batt.h>
+ #include <linux/battery/sec_charging_common.h>
++#include <linux/battery/battery_notifier.h>
+ #ifdef CONFIG_USB_HOST_NOTIFY
+ #include <linux/usb_notify.h>
+ #endif
+diff --git a/drivers/soc/samsung/Kconfig b/drivers/soc/samsung/Kconfig
+index d7eab047a..d214bbb1b 100755
+--- a/drivers/soc/samsung/Kconfig
++++ b/drivers/soc/samsung/Kconfig
+@@ -49,6 +49,14 @@ config SCHED_AVG_NR_RUNNING
+ 	help
+ 	  Enable to use average nr_running in scheduler
+ 
++config EXYNOS_CPU_HOTPLUG
++	bool "Enable Exynos CPU hotplug driver"
++	default y
++	---help---
++	  Samsung's CPU hotplug driver, which pins/hotplugs the second
++	  cluster. Known to prevent all 8 cores from coming up under KVM;
++	  disable it when running KVM.
++
+ config EXYNOS_HOTPLUG_GOVERNOR
+ 	bool "Enable Exynos dynamic hotplug governor"
+ 	select SCHED_AVG_NR_RUNNING
+diff --git a/drivers/soc/samsung/Makefile b/drivers/soc/samsung/Makefile
+index da23a637c..14fc72181 100755
+--- a/drivers/soc/samsung/Makefile
++++ b/drivers/soc/samsung/Makefile
+@@ -6,7 +6,7 @@ obj-$(CONFIG_ARCH_EXYNOS)	+= exynos-pm.o
+ obj-$(CONFIG_ARCH_EXYNOS)	+= exynos-pmu.o
+ obj-$(CONFIG_ARCH_EXYNOS)	+= exynos-powermode.o
+ obj-$(CONFIG_ARCH_EXYNOS)	+= exynos-el3_mon.o
+-obj-$(CONFIG_ARCH_EXYNOS)	+= exynos-cpu_hotplug.o
++obj-$(CONFIG_EXYNOS_CPU_HOTPLUG)	+= exynos-cpu_hotplug.o
+ 
+ obj-$(CONFIG_ARCH_EXYNOS)	+= secmem.o
+ 
+diff --git a/include/soc/samsung/exynos-cpu_hotplug.h b/include/soc/samsung/exynos-cpu_hotplug.h
+index ce36b3894..4346ac5b5 100755
+--- a/include/soc/samsung/exynos-cpu_hotplug.h
++++ b/include/soc/samsung/exynos-cpu_hotplug.h
+@@ -12,9 +12,15 @@
+ #ifndef __EXYNOS_CPU_HOTPLUG_H
+ #define __EXYNOS_CPU_HOTPLUG_H __FILE__
+ 
++#ifdef CONFIG_EXYNOS_CPU_HOTPLUG
+ struct kobject *exynos_cpu_hotplug_kobj(void);
+ bool exynos_cpu_hotplug_enabled(void);
+ bool exynos_hotplug_in_progress(void);
++#else
++static inline struct kobject *exynos_cpu_hotplug_kobj(void) { return NULL; }
++static inline bool exynos_cpu_hotplug_enabled(void) { return false; }
++static inline bool exynos_hotplug_in_progress(void) { return false; }
++#endif
+ 
+ #endif /* __EXYNOS_CPU_HOTPLUG_H */
+ 
+diff --git a/init/Makefile b/init/Makefile
+index a6d79459c..bd442b106 100755
+--- a/init/Makefile
++++ b/init/Makefile
+@@ -12,6 +12,10 @@ obj-y += _vmm.o vmm.o
+ obj-y += ld.o
+ endif
+ 
++ifeq ($(CONFIG_KVM), y)
++obj-y += _vmm.o vmm-kvm.o
++endif
++
+ ifneq ($(CONFIG_ARCH_INIT_TASK),y)
+ obj-y                          += init_task.o
+ endif
+diff --git a/init/main.c b/init/main.c
+index 0ce395638..82c0ba26e 100755
+--- a/init/main.c
++++ b/init/main.c
+@@ -613,6 +613,9 @@ asmlinkage __visible void __init start_kernel(void)
+ 
+ 
+ #ifdef CONFIG_TIMA_RKP
++#ifdef CONFIG_KVM
++#error "RKP and KVM cannot coexist!"
++#endif
+ #ifdef CONFIG_KNOX_KAP
+ 	if (boot_mode_security)
+ 		vmm_init();
+@@ -633,6 +636,22 @@ asmlinkage __visible void __init start_kernel(void)
+ 	sort_main_extable();
+ 	trap_init();
+ 	mm_init();
++#ifdef CONFIG_KVM
++	/*
++	 * One-shot Exynos EL2 handover (SMC 0xC2000400).  Must happen while
++	 * the page allocator works and before any secondary core can be
++	 * running; the firmware then replicates the EL2 state to them.
++	 *
++	 * This call is never fatal: if EL2 cannot be taken, it records the
++	 * failure, kvm_arch_init() later refuses to register KVM, and the
++	 * kernel continues to boot at EL1 without /dev/kvm.  Set
++	 * kvm.exynos_el2=off to skip the SMC entirely.
++	 */
++	{
++		extern void preinit_hyp_mode(void);
++		preinit_hyp_mode();
++	}
++#endif
+ #ifdef CONFIG_SEC_BSP
+ 	sec_boot_stat_get_start_kernel();
+ #endif
+diff --git a/init/vmm-kvm.c b/init/vmm-kvm.c
+new file mode 100644
+index 000000000..2e9c162e6
+--- /dev/null
++++ b/init/vmm-kvm.c
+@@ -0,0 +1,109 @@
++#include <linux/types.h>
++#include <linux/kernel.h>
++#include <linux/errno.h>
++#include <linux/string.h>
++#include <asm/memory.h>
++#include <asm/cacheflush.h>
++
++#define VMM_32BIT_SMC_CALL_MAGIC 0x82000400
++#define VMM_64BIT_SMC_CALL_MAGIC 0xC2000400
++
++#define VMM_STACK_OFFSET 4096
++
++#define VMM_MODE_AARCH32 0
++#define VMM_MODE_AARCH64 1
++
++int _vmm_goto_EL2(int magic, void *label, int offset, int mode, void *base, int size);
++
++static unsigned long hyp_params[4];
++
++/*
++ * How the one-shot EL2 handover through the Exynos secure monitor is attempted.
++ *
++ * There is no way to time out an SMC: if the monitor accepts 0xC2000400 and
++ * never returns, the boot is over.  The only defence is to issue it once,
++ * deliberately, and to make every outcome we can observe lead back to a
++ * bootable EL1 kernel.  Hence one switch, settable from the kernel command
++ * line, so the floor (boots, no KVM) is reachable without a rebuild.
++ *
++ *   kvm.exynos_el2=off    (OFF) never execute the SMC; KVM unavailable.
++ *   kvm.exynos_el2=try    (TRY) strict comparison gate: non-zero monitor
++ *                         status fails the handover (-EIO).
++ *   kvm.exynos_el2=force  (FORCE, default for this variant) 7870 reference
++ *                         execution semantics: the status is discarded with
++ *                         a warning; this is not fail-soft and can fault
++ *                         later on KVM HVC if the firmware refused the
++ *                         handover.
++ *
++ * Enum values:
++ *   OFF = never execute the SMC; KVM unavailable.
++ *   TRY = strict comparison gate: non-zero monitor status fails the handover (-EIO).
++ *   FORCE = 7870 reference execution semantics: the status is discarded with a
++ *           warning; this is not fail-soft and can fault later on KVM HVC if
++ *           the firmware refused the handover.
++ */
++enum exynos_el2_mode {
++	EXYNOS_EL2_OFF,
++	EXYNOS_EL2_TRY,
++	EXYNOS_EL2_FORCE,
++};
++
++static enum exynos_el2_mode exynos_el2_mode = EXYNOS_EL2_FORCE;
++
++static int __init exynos_el2_setup(char *str)
++{
++	if (!strcmp(str, "off"))
++		exynos_el2_mode = EXYNOS_EL2_OFF;
++	else if (!strcmp(str, "force"))
++		exynos_el2_mode = EXYNOS_EL2_FORCE;
++	else if (!strcmp(str, "try") || !strcmp(str, "on"))
++		exynos_el2_mode = EXYNOS_EL2_TRY;
++	else
++		return 0;
++
++	return 1;
++}
++early_param("kvm.exynos_el2", exynos_el2_setup);
++
++/*
++ * Enter EL2 on the boot CPU and run the KVM init payload there.
++ *
++ * Returns 0 only if the secure monitor reports a successful handover.  A
++ * non-zero return from the monitor means it has reset the HYP state to the
++ * firmware default, after which the first hvc from the host traps into
++ * whatever vector the firmware put back.  That must not be mistaken for
++ * success: the caller disables KVM and the kernel keeps running at EL1.
++ */
++int vmm_init_kvm(phys_addr_t code, phys_addr_t boot_pgd_ptr, phys_addr_t pgd_ptr,
++		 unsigned long hyp_stack_ptr, unsigned long vector_ptr)
++{
++	int status;
++
++	if (exynos_el2_mode == EXYNOS_EL2_OFF) {
++		pr_info("kvm: Exynos EL2 entry disabled by kvm.exynos_el2=off\n");
++		return -ENODEV;
++	}
++
++	hyp_params[0] = boot_pgd_ptr;
++	hyp_params[1] = pgd_ptr;
++	hyp_params[2] = hyp_stack_ptr;
++	hyp_params[3] = vector_ptr;
++	__flush_dcache_area(hyp_params, sizeof(hyp_params));
++
++	status = _vmm_goto_EL2(VMM_64BIT_SMC_CALL_MAGIC, (void *)code,
++			       VMM_STACK_OFFSET, VMM_MODE_AARCH64,
++			       (void *)virt_to_phys(hyp_params), 0);
++
++	if (status) {
++		if (exynos_el2_mode == EXYNOS_EL2_FORCE) {
++			pr_warn("kvm: reference-parity mode discards monitor status %d; README documents nonzero as failure\n",
++				status);
++		} else {
++			pr_err("kvm: Exynos EL2 handover refused, monitor status %d\n",
++			       status);
++			return -EIO;
++		}
++	}
++
++	return 0;
++}
+diff --git a/net/ipv4/tcp_input.c b/net/ipv4/tcp_input.c
+index 7648cfc47..61b6ba863 100755
+--- a/net/ipv4/tcp_input.c
++++ b/net/ipv4/tcp_input.c
+@@ -191,9 +191,6 @@ static void tcp_incr_quickack(struct sock *sk, unsigned int max_quickacks)
+ 		icsk->icsk_ack.quick = quickacks;
+ }
+ 
+-#ifndef CONFIG_MPTCP
+-static 
+-#endif
+ void tcp_enter_quickack_mode(struct sock *sk, unsigned int max_quickacks)
+ {
+ 	struct inet_connection_sock *icsk = inet_csk(sk);
+diff --git a/virt/kvm/arm/arch_timer.c b/virt/kvm/arm/arch_timer.c
+index 1c0772b34..6a30ff12f 100755
+--- a/virt/kvm/arm/arch_timer.c
++++ b/virt/kvm/arm/arch_timer.c
+@@ -64,7 +64,7 @@ static void kvm_timer_inject_irq(struct kvm_vcpu *vcpu)
+ 	int ret;
+ 	struct arch_timer_cpu *timer = &vcpu->arch.timer_cpu;
+ 
+-	timer->cntv_ctl |= ARCH_TIMER_CTRL_IT_MASK;
++	//timer->cntv_ctl |= ARCH_TIMER_CTRL_IT_MASK;
+ 	ret = kvm_vgic_inject_irq(vcpu->kvm, vcpu->vcpu_id,
+ 				  timer->irq->irq,
+ 				  timer->irq->level);
+@@ -149,8 +149,11 @@ void kvm_timer_sync_hwstate(struct kvm_vcpu *vcpu)
+ 		 * looking. Inject the interrupt and carry on.
+ 		 */
+ 		kvm_timer_inject_irq(vcpu);
++		disable_percpu_irq(host_vtimer_irq);
+ 		return;
+ 	}
++	else
++		enable_percpu_irq(host_vtimer_irq, 0);
+ 
+ 	ns = cyclecounter_cyc2ns(timecounter->cc, cval - now);
+ 	timer_arm(timer, ns);

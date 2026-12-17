@@ -1,0 +1,9 @@
+tests/bin/
+tests/disasm/
+results/
+__pycache__/
+*.pyc
+*.img
+*.elf
+*.o
+*.bin

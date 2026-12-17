@@ -1,0 +1,20 @@
+--- a/hw/arm/virt.c
++++ b/hw/arm/virt.c
+@@ -2908,6 +2908,17 @@
+             }
+         }
+ 
++        /*
++         * Legacy KVM (e.g. A5 Linux 3.18) has no KVM_CAP_MP_STATE.
++         * Set PSCI secondary power-off before KVM_ARM_VCPU_INIT.
++         * arm_load_kernel() repeats this property later for normal boot.
++         */
++        if (kvm_enabled() && vms->psci_conduit != QEMU_PSCI_CONDUIT_DISABLED &&
++            n != 0) {
++            object_property_set_bool(cpuobj, "start-powered-off", true,
++                                     &error_abort);
++        }
++
+         qdev_realize(DEVICE(cpuobj), NULL, &error_fatal);
+         object_unref(cpuobj);
+     }

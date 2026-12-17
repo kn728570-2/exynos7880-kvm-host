@@ -1,0 +1,116 @@
+name: A5 host kernel profiles
+on:
+  push:
+    branches:
+      - main
+      - ci/a5-kernel-profiles-20261209
+      - ci/a5-kernel-cmdline-20261210
+    paths:
+      - 'kernel/**'
+      - 'tools/a5-ci/**'
+      - '.github/workflows/a5-kernel.yml'
+  pull_request:
+    paths:
+      - 'kernel/**'
+      - 'tools/a5-ci/**'
+      - '.github/workflows/a5-kernel.yml'
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Kernel profile (all or one)
+        type: choice
+        options: [all, K0, A1, A2, T1, A1ON, A2ON, cmdline]
+        default: all
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: a5-kernel-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  qualification:
+    runs-on: ubuntu-22.04
+    outputs:
+      profiles: ${{ steps.route.outputs.profiles }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify frozen input hashes and profile negative controls
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          for script in tools/a5-ci/*.sh; do bash -n "$script"; done
+          python3 tools/a5-ci/test_profile.py
+          python3 tools/a5-ci/derive_variant.py --check
+          python3 tools/a5-ci/test_variant.py
+      - name: Select profiles
+        id: route
+        env:
+          REQUESTED: ${{ inputs.profile || (github.ref_name == 'ci/a5-kernel-cmdline-20261210' && 'cmdline') || 'all' }}
+        run: |
+          case "$REQUESTED" in
+            all) echo 'profiles=["K0","A1","A2","T1"]' >> "$GITHUB_OUTPUT";;
+            cmdline) echo 'profiles=["A1ON","A2ON"]' >> "$GITHUB_OUTPUT";;
+            K0|A1|A2|T1|A1ON|A2ON) printf 'profiles=["%s"]\n' "$REQUESTED" >> "$GITHUB_OUTPUT";;
+            *) exit 2;;
+          esac
+  compile:
+    if: github.event_name != 'pull_request'
+    needs: qualification
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJSON(needs.qualification.outputs.profiles) }}
+    env:
+      PROFILE: ${{ matrix.profile }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex libssl-dev libelf-dev libncurses-dev libtinfo5 gcc make binutils libc6-dev python3 curl bzip2
+      - name: Exact profile input identity
+        id: key
+        run: |
+          key=$(bash tools/a5-ci/key.sh "$PROFILE")
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - name: Reuse a previously validated artifact
+        id: reuse
+        env:
+          KEY: ${{ steps.key.outputs.key }}
+        run: bash tools/a5-ci/reuse.sh "$PROFILE" "$KEY" "$RUNNER_TEMP/a5-artifact"
+      - name: Compile only on an exact artifact miss
+        if: steps.reuse.outputs.reused == 'false'
+        env:
+          KEY: ${{ steps.key.outputs.key }}
+        run: |
+          script=tools/a5-ci/build.sh
+          [[ "$PROFILE" == T1 ]] && script=tools/a5-ci/build_variant.sh
+          if [[ "$PROFILE" == A1ON || "$PROFILE" == A2ON ]]; then script=tools/a5-ci/build_cmdline.sh; fi
+          bash "$script" "$PROFILE" "$RUNNER_TEMP/a5-artifact" "$KEY"
+      - name: Publish build-only image and receipts
+        if: success() && steps.reuse.outputs.reused == 'false'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: a5-kernel-${{ matrix.profile }}-${{ steps.key.outputs.key }}
+          path: ${{ runner.temp }}/a5-artifact/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Preserve failed build receipt
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: a5-kernel-failure-${{ matrix.profile }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/a5-artifact/build.log
+            ${{ runner.temp }}/a5-artifact/terminal.txt
+            ${{ runner.temp }}/a5-artifact/*.config
+            ${{ runner.temp }}/a5-artifact/config-diff.json
+            ${{ runner.temp }}/a5-artifact/compiler.txt
+          if-no-files-found: ignore
+          retention-days: 14

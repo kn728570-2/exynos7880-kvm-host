@@ -1,0 +1,445 @@
+{
+  "device": "SM-A520W",
+  "kernel_build": "3.18.140-a5vB-7870parity-20261122",
+  "kernel_image_sha256": "fb54322480332ebd1cca8a6e15a024d39857568da6e7e0ceb3fd9b533d3f4ead",
+  "qemu_version": "10.0.2",
+  "qemu_binary_sha256": "0c66388a648d9cb38fba818508942285c861f21022bdb80c47d9a4f92dd32001",
+  "qemu_source_tar_sha256": "ef786f2398cb5184600f69aef4d5d691efd44576a3cff4126d38d4c6fec87759",
+  "measured_capability_fields": {
+    "KVM_CAP_IRQFD": {
+      "id": 32,
+      "value": 0
+    },
+    "KVM_CAP_ARM_USER_IRQ": {
+      "id": 144,
+      "value": 0
+    },
+    "KVM_CAP_IOEVENTFD": {
+      "id": 36,
+      "value": 0
+    }
+  },
+  "gic_v2_created": true,
+  "dispositions": {
+    "TIMER_COUNTER": "PASS",
+    "TIMER_INTERRUPT": "PASS",
+    "ORDINARY_IRQ_LINE": "PASS",
+    "AES_EXTENSION": "PASS",
+    "SHA256_EXTENSION": "PASS",
+    "PMULL_EXTENSION": "PASS",
+    "COMBINED_CRYPTO": "PASS",
+    "NEGATIVE_CONTROL": "PASS"
+  },
+  "host_frequency_reference_hz": 26000000,
+  "test_date": "2026-11-23",
+  "evidence_kind": "Sanitized extract of physical single-vCPU KVM receipts. Raw UART preserved byte-for-byte; trace excerpt is selected, not a complete raw trace.",
+  "lanes": {
+    "counter": {
+      "disposition": "PASS",
+      "marker": "A5_KVM_TIMER_COUNTER_OK",
+      "marker_line_present": true,
+      "trace_counts": {
+        "KVM_CREATE_VM": 1,
+        "KVM_CREATE_VCPU": 1,
+        "KVM_VCPU_CREATE_TRACE": 1,
+        "KVM_RUN_EXIT_MMIO": 205,
+        "KVM_IRQ_LINE": 205,
+        "KVM_IRQFD": 0,
+        "PL011_IRQ_ASSERTED": 0
+      },
+      "typed_vgic": [
+        {
+          "type": 7,
+          "test": 1,
+          "rc": -19,
+          "fd": -1
+        },
+        {
+          "type": 5,
+          "test": 1,
+          "rc": 0,
+          "fd": -1
+        },
+        {
+          "type": 5,
+          "test": 0,
+          "rc": 0,
+          "fd": 14
+        }
+      ],
+      "cntfrq_el0_raw": 0,
+      "cntvct_1": 5124961,
+      "cntvct_2": 6688242,
+      "monotonic": true,
+      "dt_override": "NONE",
+      "exit_code": "0",
+      "stop_reason": "guest_marker",
+      "elapsed_seconds": "1",
+      "peak_rss_kib_sampled": "25760",
+      "guest_uart_sha256": "1ab56348c605fde253754d144da796a49d052a91267ce934fd55bfcf96f9dad3",
+      "trace_excerpt_sha256": "bcb0d469b0500c9599861e6117f7d6315798b09d67a60392fce523fff3f371b0"
+    },
+    "timer": {
+      "disposition": "PASS",
+      "marker": "A5_KVM_TIMER_IRQ_OK count=1",
+      "marker_line_present": true,
+      "trace_counts": {
+        "KVM_CREATE_VM": 1,
+        "KVM_CREATE_VCPU": 1,
+        "KVM_VCPU_CREATE_TRACE": 1,
+        "KVM_RUN_EXIT_MMIO": 522,
+        "KVM_IRQ_LINE": 522,
+        "KVM_IRQFD": 0,
+        "PL011_IRQ_ASSERTED": 0
+      },
+      "typed_vgic": [
+        {
+          "type": 7,
+          "test": 1,
+          "rc": -19,
+          "fd": -1
+        },
+        {
+          "type": 5,
+          "test": 1,
+          "rc": 0,
+          "fd": -1
+        },
+        {
+          "type": 5,
+          "test": 0,
+          "rc": 0,
+          "fd": 14
+        }
+      ],
+      "cntfrq_el0_raw": 0,
+      "cntvct_1": 3777597,
+      "cntvct_2": 5326345,
+      "monotonic": true,
+      "dt_override": "NONE BARE_METAL_FALLBACK_26000000",
+      "handler_count": 1,
+      "handler_memory_proof": 711892556801,
+      "irq_id": 27,
+      "timer_program_frequency": 26000000,
+      "exit_code": "0",
+      "stop_reason": "guest_marker",
+      "elapsed_seconds": "1",
+      "peak_rss_kib_sampled": "28164",
+      "guest_uart_sha256": "ce35aed846017e9a59e49ad28d933d0454a2c4b20f60236441e18557970e8cca",
+      "trace_excerpt_sha256": "bcb0d469b0500c9599861e6117f7d6315798b09d67a60392fce523fff3f371b0"
+    },
+    "irq": {
+      "disposition": "PASS",
+      "marker": "A5_KVM_IRQ_LINE_OK count=1 irq=33",
+      "marker_line_present": true,
+      "trace_counts": {
+        "KVM_CREATE_VM": 1,
+        "KVM_CREATE_VCPU": 1,
+        "KVM_VCPU_CREATE_TRACE": 1,
+        "KVM_RUN_EXIT_MMIO": 474,
+        "KVM_IRQ_LINE": 474,
+        "KVM_IRQFD": 0,
+        "PL011_IRQ_ASSERTED": 1
+      },
+      "typed_vgic": [
+        {
+          "type": 7,
+          "test": 1,
+          "rc": -19,
+          "fd": -1
+        },
+        {
+          "type": 5,
+          "test": 1,
+          "rc": 0,
+          "fd": -1
+        },
+        {
+          "type": 5,
+          "test": 0,
+          "rc": 0,
+          "fd": 14
+        }
+      ],
+      "cntfrq_el0_raw": 0,
+      "cntvct_1": 3779630,
+      "cntvct_2": 5387147,
+      "monotonic": true,
+      "dt_override": "NONE",
+      "handler_count": 1,
+      "handler_memory_proof": 438176769,
+      "irq_id": 33,
+      "exit_code": "0",
+      "stop_reason": "guest_marker",
+      "elapsed_seconds": "0",
+      "peak_rss_kib_sampled": "28176",
+      "guest_uart_sha256": "627c915a724c35ba64cb6222786dbcd97e2edd2a745c84886811316560530e56",
+      "trace_excerpt_sha256": "bf8ac1d45f03cc9efde752e4856d2c29b42e70211184a770d1c6b0bf8f43c0cb"
+    },
+    "crypto_aes": {
+      "disposition": "PASS",
+      "marker": "A5_KVM_AES_EXTENSION_OK",
+      "marker_line_present": true,
+      "trace_counts": {
+        "KVM_CREATE_VM": 1,
+        "KVM_CREATE_VCPU": 1,
+        "KVM_VCPU_CREATE_TRACE": 1,
+        "KVM_RUN_EXIT_MMIO": 331,
+        "KVM_IRQ_LINE": 331,
+        "KVM_IRQFD": 0,
+        "PL011_IRQ_ASSERTED": 0
+      },
+      "typed_vgic": [
+        {
+          "type": 7,
+          "test": 1,
+          "rc": -19,
+          "fd": -1
+        },
+        {
+          "type": 5,
+          "test": 1,
+          "rc": 0,
+          "fd": -1
+        },
+        {
+          "type": 5,
+          "test": 0,
+          "rc": 0,
+          "fd": 14
+        }
+      ],
+      "id_aa64isar0_el1_raw": 69920,
+      "isar_aes_field": 2,
+      "isar_sha2_field": 1,
+      "fixed_vectors": {
+        "AES": {
+          "actual": "69c4e0d86a7b0430d8cdb78070b4c55a",
+          "expected": "69c4e0d86a7b0430d8cdb78070b4c55a",
+          "match": true
+        }
+      },
+      "exit_code": "0",
+      "stop_reason": "guest_marker",
+      "elapsed_seconds": "0",
+      "peak_rss_kib_sampled": "25760",
+      "guest_uart_sha256": "8b06d492dc63866b0e7b7f60adaf3178747ca678fb83360937fa5b48da615818",
+      "trace_excerpt_sha256": "bcb0d469b0500c9599861e6117f7d6315798b09d67a60392fce523fff3f371b0"
+    },
+    "crypto_sha": {
+      "disposition": "PASS",
+      "marker": "A5_KVM_SHA256_EXTENSION_OK",
+      "marker_line_present": true,
+      "trace_counts": {
+        "KVM_CREATE_VM": 1,
+        "KVM_CREATE_VCPU": 1,
+        "KVM_VCPU_CREATE_TRACE": 1,
+        "KVM_RUN_EXIT_MMIO": 402,
+        "KVM_IRQ_LINE": 402,
+        "KVM_IRQFD": 0,
+        "PL011_IRQ_ASSERTED": 0
+      },
+      "typed_vgic": [
+        {
+          "type": 7,
+          "test": 1,
+          "rc": -19,
+          "fd": -1
+        },
+        {
+          "type": 5,
+          "test": 1,
+          "rc": 0,
+          "fd": -1
+        },
+        {
+          "type": 5,
+          "test": 0,
+          "rc": 0,
+          "fd": 14
+        }
+      ],
+      "id_aa64isar0_el1_raw": 69920,
+      "isar_aes_field": 2,
+      "isar_sha2_field": 1,
+      "fixed_vectors": {
+        "SHA256H": {
+          "actual": "aab1240a3f6cddf39062d97a4d8808fc",
+          "expected": "aab1240a3f6cddf39062d97a4d8808fc",
+          "match": true
+        },
+        "SHA256SU0": {
+          "actual": "808362726eee7f9fb311813e80df2b8a",
+          "expected": "808362726eee7f9fb311813e80df2b8a",
+          "match": true
+        }
+      },
+      "exit_code": "0",
+      "stop_reason": "guest_marker",
+      "elapsed_seconds": "1",
+      "peak_rss_kib_sampled": "25756",
+      "guest_uart_sha256": "7fd3bcff9f92ab585ab6dde66ee454cba19335378719caf5709ac310bd749cd5",
+      "trace_excerpt_sha256": "bcb0d469b0500c9599861e6117f7d6315798b09d67a60392fce523fff3f371b0"
+    },
+    "crypto_pmull": {
+      "disposition": "PASS",
+      "marker": "A5_KVM_PMULL_EXTENSION_OK",
+      "marker_line_present": true,
+      "trace_counts": {
+        "KVM_CREATE_VM": 1,
+        "KVM_CREATE_VCPU": 1,
+        "KVM_VCPU_CREATE_TRACE": 1,
+        "KVM_RUN_EXIT_MMIO": 293,
+        "KVM_IRQ_LINE": 293,
+        "KVM_IRQFD": 0,
+        "PL011_IRQ_ASSERTED": 0
+      },
+      "typed_vgic": [
+        {
+          "type": 7,
+          "test": 1,
+          "rc": -19,
+          "fd": -1
+        },
+        {
+          "type": 5,
+          "test": 1,
+          "rc": 0,
+          "fd": -1
+        },
+        {
+          "type": 5,
+          "test": 0,
+          "rc": 0,
+          "fd": 14
+        }
+      ],
+      "id_aa64isar0_el1_raw": 69920,
+      "isar_aes_field": 2,
+      "isar_sha2_field": 1,
+      "fixed_vectors": {
+        "PMULL": {
+          "actual": "000f818c8289070a040b8588868d030e",
+          "expected": "000f818c8289070a040b8588868d030e",
+          "match": true
+        }
+      },
+      "exit_code": "0",
+      "stop_reason": "guest_marker",
+      "elapsed_seconds": "0",
+      "peak_rss_kib_sampled": "23820",
+      "guest_uart_sha256": "bde7630b84fd27b48818dff4c4a6a5f0fcbeb5f7a02f54dec31a92a8ba318cc3",
+      "trace_excerpt_sha256": "bcb0d469b0500c9599861e6117f7d6315798b09d67a60392fce523fff3f371b0"
+    },
+    "crypto_combined": {
+      "disposition": "PASS",
+      "marker": "A5_KVM_ARMV8_CRYPTO_OK aes=PASS sha256=PASS pmull=PASS",
+      "marker_line_present": true,
+      "trace_counts": {
+        "KVM_CREATE_VM": 1,
+        "KVM_CREATE_VCPU": 1,
+        "KVM_VCPU_CREATE_TRACE": 1,
+        "KVM_RUN_EXIT_MMIO": 742,
+        "KVM_IRQ_LINE": 742,
+        "KVM_IRQFD": 0,
+        "PL011_IRQ_ASSERTED": 0
+      },
+      "typed_vgic": [
+        {
+          "type": 7,
+          "test": 1,
+          "rc": -19,
+          "fd": -1
+        },
+        {
+          "type": 5,
+          "test": 1,
+          "rc": 0,
+          "fd": -1
+        },
+        {
+          "type": 5,
+          "test": 0,
+          "rc": 0,
+          "fd": 14
+        }
+      ],
+      "id_aa64isar0_el1_raw": 69920,
+      "isar_aes_field": 2,
+      "isar_sha2_field": 1,
+      "fixed_vectors": {
+        "AES": {
+          "actual": "69c4e0d86a7b0430d8cdb78070b4c55a",
+          "expected": "69c4e0d86a7b0430d8cdb78070b4c55a",
+          "match": true
+        },
+        "SHA256H": {
+          "actual": "aab1240a3f6cddf39062d97a4d8808fc",
+          "expected": "aab1240a3f6cddf39062d97a4d8808fc",
+          "match": true
+        },
+        "SHA256SU0": {
+          "actual": "808362726eee7f9fb311813e80df2b8a",
+          "expected": "808362726eee7f9fb311813e80df2b8a",
+          "match": true
+        },
+        "PMULL": {
+          "actual": "000f818c8289070a040b8588868d030e",
+          "expected": "000f818c8289070a040b8588868d030e",
+          "match": true
+        }
+      },
+      "exit_code": "0",
+      "stop_reason": "guest_marker",
+      "elapsed_seconds": "0",
+      "peak_rss_kib_sampled": "25824",
+      "guest_uart_sha256": "9be3da6fe2e26156163784ffd064cb0dfdde64bff06bbcadfc2456b9ea026f90",
+      "trace_excerpt_sha256": "bcb0d469b0500c9599861e6117f7d6315798b09d67a60392fce523fff3f371b0"
+    },
+    "crypto_negative": {
+      "disposition": "PASS",
+      "marker": "A5_KVM_NEGCTRL_UNDEF_CAUGHT",
+      "marker_line_present": true,
+      "trace_counts": {
+        "KVM_CREATE_VM": 1,
+        "KVM_CREATE_VCPU": 1,
+        "KVM_VCPU_CREATE_TRACE": 1,
+        "KVM_RUN_EXIT_MMIO": 317,
+        "KVM_IRQ_LINE": 317,
+        "KVM_IRQFD": 0,
+        "PL011_IRQ_ASSERTED": 0
+      },
+      "typed_vgic": [
+        {
+          "type": 7,
+          "test": 1,
+          "rc": -19,
+          "fd": -1
+        },
+        {
+          "type": 5,
+          "test": 1,
+          "rc": 0,
+          "fd": -1
+        },
+        {
+          "type": 5,
+          "test": 0,
+          "rc": 0,
+          "fd": 14
+        }
+      ],
+      "id_aa64isar0_el1_raw": 69920,
+      "isar_aes_field": 2,
+      "isar_sha2_field": 1,
+      "negative_exception_count": 1,
+      "negative_esr": 33554432,
+      "exit_code": "0",
+      "stop_reason": "guest_marker",
+      "elapsed_seconds": "1",
+      "peak_rss_kib_sampled": "28148",
+      "guest_uart_sha256": "70c1d52c5818bbb9fbbdbd4307780f5ad8c4c3b8b2aff0d3a585717cc1b6c532",
+      "trace_excerpt_sha256": "bcb0d469b0500c9599861e6117f7d6315798b09d67a60392fce523fff3f371b0"
+    }
+  }
+}

@@ -1,0 +1,27 @@
+From: A5 KVM maintainers
+Subject: [PATCH T1] KVM: arm: restore virtual timer mask at injection
+
+Build-only A/B variant applied after 0001-0003. It restores the upstream
+statement that sets ARCH_TIMER_CTRL_IT_MASK in the saved guest CNTV_CTL
+when the host injects the virtual timer interrupt. 0001 commented it out.
+Without the mask, kvm_timer_sync_hwstate() re-injects the same expiry on
+every guest exit until the guest reprograms CVAL. This is the leading
+hypothesis for 78-90k PPI27/s per vCPU (Q1656 Run070/Run072).
+
+Only this line changes. The 0001 disable/enable_percpu_irq(host_vtimer_irq)
+change is kept, so the A/B isolates the mask. Flashing is a separate owner
+decision.
+---
+diff --git a/virt/kvm/arm/arch_timer.c b/virt/kvm/arm/arch_timer.c
+index 6a30ff1..d9df2fd 100755
+--- a/virt/kvm/arm/arch_timer.c
++++ b/virt/kvm/arm/arch_timer.c
+@@ -64,7 +64,7 @@ static void kvm_timer_inject_irq(struct kvm_vcpu *vcpu)
+ 	int ret;
+ 	struct arch_timer_cpu *timer = &vcpu->arch.timer_cpu;
+ 
+-	//timer->cntv_ctl |= ARCH_TIMER_CTRL_IT_MASK;
++	timer->cntv_ctl |= ARCH_TIMER_CTRL_IT_MASK;
+ 	ret = kvm_vgic_inject_irq(vcpu->kvm, vcpu->vcpu_id,
+ 				  timer->irq->irq,
+ 				  timer->irq->level);

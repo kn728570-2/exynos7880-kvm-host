@@ -1,0 +1,16 @@
+[    0.000000] arch_timer: cp15 timer(s) running at 26.00MHz (virt).
+[    0.035663] SMP: Total of 4 processors activated.
+CPU_ONLINE=0-3
+ 11:        381        350        343        376 GIC-0  27 Level     arch_timer
+IPI0:        16         26         18         81       Rescheduling interrupts
+IPI1:       275        219        157        148       Function call interrupts
+Err:          0
+SMP_WORKER_CPU_REQUEST=0
+SMP_WORKER_COMPLETE=0
+SMP_WORKER_CPU_REQUEST=1
+SMP_WORKER_COMPLETE=1
+SMP_WORKER_CPU_REQUEST=2
+SMP_WORKER_COMPLETE=2
+SMP_WORKER_CPU_REQUEST=3
+SMP_WORKER_COMPLETE=3
+[    2.444823] reboot: Power down

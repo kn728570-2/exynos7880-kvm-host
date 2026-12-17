@@ -1,0 +1,32 @@
+{
+  "schema": "a5.boot-pins/1",
+  "source": "R5-007 full-contract BOOT flash record, private research repository",
+  "template": {
+    "name": "V0.6 eMMC BOOT template",
+    "size": 17391648,
+    "sha256": "bb52b1ab251386427eff9ecef60ec1bb9ec919ddc58b71ba7f8102d376922f9a"
+  },
+  "header": {
+    "page_size": 2048,
+    "kernel_addr": 268468224,
+    "ramdisk_addr": 285212672,
+    "second_addr": 284164096,
+    "tags_addr": 268435712
+  },
+  "components": {
+    "ramdisk_sha256": "611f0146172642ca4ca5520c4e63a94014558035463427085b9140ef73e5031b",
+    "dt_sha256": "6901ad58956cdb46d1a53c0edf8ecda126f73f045a785d4da577e06be2b5014e",
+    "second_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "trailer_hex": "5345414e44524f4944454e464f5243450e000000000000000000000000000000"
+  },
+  "boot_partition_size": 33554432,
+  "updater_binary_sha256": "e4608d1bc7ce0d06bcb005d0c20fe077566713d9d5dd44f014ae1a0bfd9712cf",
+  "trusted_source_zip_sha256": "aaff2383fe2ce864b568bd8a732b5e7c6783e50f6561b5bbcada401b3368dcd3",
+  "reference": {
+    "name": "R5-007",
+    "image_sha256": "1fd0bcc493c9159855ad33a929b666b939077c84abc8e994c99b9d60dbce1a79",
+    "boot_sha256": "93f23e55ccb5daf330f2ae64e1bda675a3b45767b7636b09633af6a21afb0cc7",
+    "boot_size": 17391648,
+    "header_sha1": "08e4d57c2749decfa317ec10c7bb03e441345904"
+  }
+}

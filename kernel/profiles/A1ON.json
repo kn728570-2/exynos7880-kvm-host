@@ -1,0 +1,17 @@
+{
+  "name": "A1ON",
+  "requested": {
+    "RCU_NOCB_CPU": "y",
+    "RCU_NOCB_CPU_NONE": "y",
+    "RCU_NOCB_CPU_ZERO": "n",
+    "RCU_NOCB_CPU_ALL": "n",
+    "CMDLINE": "\"console=tty0 root=/dev/mmcblk0p19 rw rcu_nocbs=1-3\""
+  },
+  "resolved": {
+    "RCU_NOCB_CPU": "y",
+    "RCU_NOCB_CPU_NONE": "y",
+    "RCU_NOCB_CPU_ZERO": "n",
+    "RCU_NOCB_CPU_ALL": "n",
+    "CMDLINE": "\"console=tty0 root=/dev/mmcblk0p19 rw rcu_nocbs=1-3\""
+  }
+}
